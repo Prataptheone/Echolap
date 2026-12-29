@@ -1,0 +1,104 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Echolap: never be where you were</title>
+<meta name="claude:search" content="Echolap is a one-tap arcade game where echoes of your past laps run back at you on a circular track. Tap to switch lanes, collect sparks, play daily tracks and send challenge codes.">
+<meta name="description" content="A one-tap arcade game where your past laps hunt you.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1b1146;--ink:#f4efff;--mint:#7cf5d0;--coral:#ff6b57;--sun:#ffd86b;--soft:#35266f}
+*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:500 16px 'Bricolage Grotesque',system-ui,sans-serif;touch-action:manipulation;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#ui{position:fixed;inset:0;display:flex;overflow:auto;padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom));background:#1b1146d9;animation:in .3s}
+#ui[hidden],#pz[hidden]{display:none}@keyframes in{from{opacity:0;transform:scale(1.03)}}
+.box{margin:auto;width:min(360px,100%);display:grid;gap:10px;text-align:center}
+h1{font-size:clamp(52px,17vw,76px);font-weight:800;letter-spacing:-.05em;line-height:.9}h2{font-size:34px}
+button{font:inherit;font-weight:800;font-size:17px;border:0;border-radius:40px;padding:13px;background:var(--soft);color:var(--ink);cursor:pointer;transition:transform .12s}
+button:hover{transform:translateY(-2px)}button:active{transform:scale(.95)}button:focus-visible{outline:3px solid var(--sun)}
+.go{background:var(--coral);color:var(--bg);font-size:22px}.row{display:flex;gap:8px}.row>*{flex:1}
+input{font:inherit;width:100%;padding:11px;border-radius:12px;border:2px solid var(--soft);background:var(--bg);color:var(--ink);text-align:center}
+img{max-width:100%;max-height:38vh;margin:auto;border-radius:16px;user-select:auto;-webkit-touch-callout:default}
+#pz{position:fixed;right:14px;top:max(14px,env(safe-area-inset-top))}
+</style></head><body><canvas id="c" aria-label="Game track"></canvas><button id="pz" hidden>Pause</button><div id="ui"></div>
+<script>
+const $=s=>document.querySelector(s),cv=$('#c'),g=cv.getContext('2d'),ui=$('#ui'),TAU=Math.PI*2,N=90;
+const DIFF={Chill:1.6,Normal:2.1,Void:2.7},SKINS=[['Mint','#7cf5d0',1],['Butter','#ffd86b',3],['Lilac','#c3a9ff',5],['Snow','#ffffff',8],['Prism','rainbow',99]];
+const ACH={first:['First loop','Finish a lap'],five:['Deja vu','Reach lap 5'],ten:['Time lord','Reach lap 10'],combo:['On a roll','Collect 10 sparks in a row'],clutch:['Hair’s width','5 clutch dodges in a run'],k:['Four figures','Score 1,000'],daily:['Regular','3 day streak'],rival:['Rival beaten','Beat a challenge'],egg:['Secret','Find the hidden skin']};
+let S={name:'runner'+(1000+Math.random()*9000|0),xp:0,ach:{},hist:[],best:{},skin:0,diff:'Normal',mus:.4,sfx:.7,mute:false,streak:0,day:'',runs:0,sparks:0,seen:false,egg:false};
+try{Object.assign(S,JSON.parse(localStorage.echolap||'{}'))}catch(e){}
+const save=()=>{try{localStorage.echolap=JSON.stringify(S)}catch(e){}};
+const lvl=()=>1+Math.floor(Math.sqrt(S.xp/150)),today=(d=0)=>new Date(Date.now()+d*864e5).toISOString().slice(0,10);
+let ac,mg,sg,beat=0;
+function audio(){if(!ac){try{ac=new (window.AudioContext||webkitAudioContext)();mg=ac.createGain();sg=ac.createGain();mg.connect(ac.destination);sg.connect(ac.destination);vol();
+setInterval(()=>{if(state!=='play')return;const n=[0,7,12,15,7,19,12,10][beat%8]+[0,-4,3,-2][(beat>>4)%4];tone(220*2**(n/12),.18,'triangle',.12,mg);if(beat%4==0)tone(55*2**([0,-4,3,-2][(beat>>4)%4]/12),.4,'sine',.3,mg);beat++},190)}catch(e){}}ac&&ac.resume()}
+function vol(){if(ac){mg.gain.value=S.mute?0:S.mus;sg.gain.value=S.mute?0:S.sfx}}
+function tone(f,d,type='sine',v=.2,out=sg){if(!ac)return;const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime;o.type=type;o.frequency.value=f;a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(a).connect(out);o.start(t);o.stop(t+d)}
+let state='menu',R,W,H,cx,cy,rad,gap,parts=[],shake=0,time=0,code=null,taps=0;
+function size(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);cx=W/2;cy=H/2+12;rad=Math.min(W*.38,H*.3);gap=Math.max(30,rad*.24)}
+addEventListener('resize',size);size();
+function rng(s){return()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296}}
+const bin=a=>Math.floor(((a%TAU)+TAU)%TAU/TAU*N)%N,diffA=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
+function start(seed,mode='free',target=0,diff=S.diff){audio();R={seed,mode,target,diff,rand:rng(seed),a:0,lane:1,pos:1,lap:1,score:0,combo:0,max:0,clutch:0,rec:[],cur:[],sparks:[],sw:-9,t:0,msg:'Tap to switch lanes',mt:3};spawn();state='play';ui.hidden=true;$('#pz').hidden=false;parts=[]}
+function spawn(){R.sparks=[];for(let i=0;i<5;i++)R.sparks.push({a:.8+i*1.05+R.rand()*.4,l:R.rand()<.5?0:1})}
+const echoes=()=>R.rec.slice(0,3).map((p,i)=>{const a=[Math.PI,.4*Math.PI,1.6*Math.PI][i]-R.a;return{a,l:p[bin(a)],p}});
+function flip(){if(state!=='play')return;R.lane^=1;R.sw=R.t;tone(R.lane?520:390,.08,'square',.08)}
+function burst(x,y,c,n=14){for(let i=0;i<n;i++){const a=Math.random()*TAU,v=40+Math.random()*180;parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:1,c})}}
+const pt=(a,l)=>{const r=rad+(l-.5)*gap*2*.75;return[cx+Math.cos(a-Math.PI/2)*r,cy+Math.sin(a-Math.PI/2)*r]};
+function say(m){R.msg=m;R.mt=1.8}
+function ach(k){if(!S.ach[k]){S.ach[k]=today();save();if(R&&state==='play')say('Unlocked: '+ACH[k][0]);[660,880,1320].forEach((f,i)=>setTimeout(()=>tone(f,.2),i*90))}}
+const mult=()=>(1+Math.min(4,R.combo/4|0))*(R.lap%5==0?2:1);
+function step(dt){R.t+=dt;R.mt-=dt;const sp=DIFF[R.diff]*(1+Math.min(.5,R.lap*.035)),old=R.a,before=echoes();R.a+=sp*dt;R.pos+=(R.lane-R.pos)*Math.min(1,dt*22);
+for(let i=bin(old);i!==(bin(R.a)+1)%N;i=(i+1)%N)R.cur[i]=R.lane;
+const [x,y]=pt(R.a,R.pos);
+echoes().forEach((e,i)=>{if(diffA(e.a,R.a)<.065&&Math.abs(e.l-R.pos)<.5)return die(x,y);
+const b=before[i];if(b&&diffA(e.a,R.a)<.3&&Math.sin(b.a-old)>0&&Math.sin(e.a-R.a)<=0&&R.t-R.sw<.22){R.clutch++;R.score+=25*mult();say('Clutch dodge +'+25*mult());tone(990,.15,'sawtooth',.1);shake=6;if(R.clutch>=5)ach('clutch')}});
+if(state!=='play')return;
+R.sparks=R.sparks.filter(s=>{if(R.a<s.a-.07)return true;if(R.a<=s.a+.09&&Math.abs(s.l-R.pos)<.5){R.combo++;S.sparks++;R.max=Math.max(R.max,R.combo);R.score+=10*mult();tone(440*2**(Math.min(R.combo,16)/12),.15);burst(x,y,'#ffd86b',8);if(R.combo>=10)ach('combo');return false}if(R.a>s.a+.09){R.combo=0;return false}return true});
+if(R.a>=TAU){R.a-=TAU;R.sw-=0;R.rec.unshift(R.cur.slice());R.rec.length=Math.min(3,R.rec.length);R.lap++;R.score+=50*mult();spawn();burst(cx,cy,'#7cf5d0',40);ach('first');if(R.lap>=5)ach('five');if(R.lap>=10)ach('ten');say(R.lap%5==0?'Supernova lap: double points':R.lap<5?'Your echo is coming. Never be where you were':'Lap '+R.lap);tone(330,.5,'triangle',.2)}
+if(R.score>=1000)ach('k');if(R.target&&R.score>R.target&&!R.won){R.won=true;ach('rival');say('You passed the challenge score')}}
+function die(x,y){if(state!=='play')return;state='over';$('#pz').hidden=true;burst(x,y,'#ff6b57',60);shake=20;tone(140,.7,'sawtooth',.3);tone(70,.9,'square',.2);
+S.runs++;let xp=20+(R.score/10|0),bonus='';const d=today();if(S.day!==d){S.streak=S.day===today(-1)?S.streak+1:1;S.day=d;const b=50+Math.min(S.streak,7)*10;xp+=b;bonus=' including '+b+' daily reward';if(S.streak>=3)ach('daily')}
+const old=lvl();S.xp+=xp;const key=R.diff,pb=R.score>(S.best[key]||0);if(pb)S.best[key]=R.score;S.hist.push({s:R.score,l:R.lap,d,m:R.diff,k:R.mode});S.hist=S.hist.slice(-50);save();
+R.sum={xp,bonus,pb,up:lvl()>old};setTimeout(()=>show('over'),700)}
+const mk=()=>'E-'+R.seed+'-'+R.score+'-'+Object.keys(DIFF).indexOf(R.diff);
+function load(str){const m=/E-(\d{1,9})-(\d{1,7})-([012])/i.exec(str);if(!m)return false;code={seed:+m[1],score:+m[2],diff:Object.keys(DIFF)[m[3]]};return true}
+function card(){const c=document.createElement('canvas');c.width=720;c.height=1280;const k=c.getContext('2d'),f=(t,y,s,col)=>{k.fillStyle=col;k.font='800 '+s+'px "Bricolage Grotesque",sans-serif';k.textAlign='center';k.fillText(t,360,y,660)};
+k.fillStyle='#1b1146';k.fillRect(0,0,720,1280);k.lineWidth=5;R.rec.concat([R.cur]).forEach((p,j)=>{k.strokeStyle=['#7cf5d0','#ff6b57','#ffd86b','#c3a9ff'][j];k.beginPath();for(let i=0;i<N;i++){if(p[i]===undefined)continue;const a=i/N*TAU,r=150+j*35+p[i]*24;k.lineTo(360+Math.sin(a)*r,610-Math.cos(a)*r)}k.stroke()});
+f('echolap',140,110,'#f4efff');f(R.score,645,100,'#ffd86b');f('@'+S.name+' reached lap '+R.lap,990,42,'#f4efff');f('Can you outrun me?',1070,56,'#ff6b57');f('Code '+mk(),1160,40,'#7cf5d0');return c.toDataURL()}
+async function share(){const text='I scored '+R.score+' on Echolap ('+R.diff+'). Beat my run with code '+mk();try{history.replaceState(null,'','#'+mk())}catch(e){}
+try{if(navigator.share){await navigator.share({text});return}}catch(e){if(e.name==='AbortError')return}
+try{await navigator.clipboard.writeText(text);$('#note').textContent='Challenge copied. Paste it to a friend with the game link.'}catch(e){$('#note').textContent=text}}
+const B=(a,t,c='')=>`<button data-a="${a}" class="${c}">${t}</button>`;
+function show(v){ui.hidden=false;let h='';const back=B('menu','Back');
+if(v==='menu'){state='menu';$('#pz').hidden=true;h=`<h1 data-a="logo">echo<br>lap</h1><p>Never be where you were.</p>${code?B('rival','Beat '+code.score+' points','go'):''}${B('play','Play',code?'':'go')}${B('daily','Today’s track')}<div class="row">${B('diff',S.diff)}${B('how','How to play')}</div><div class="row">${B('board','Scores')}${B('awards','Awards')}</div><div class="row">${B('me','Profile')}${B('set','Settings')}</div><p>Level ${lvl()}, day streak ${S.day>=today(-1)?S.streak:0}</p>`}
+if(v==='how')h=`<h2>How to play</h2><p>Tap, click or press space to switch lanes.</p><p>After each lap, an echo of you runs backwards along the path you took. Touch it and you’re done.</p><p>Grab sparks in a row to multiply points. Switch at the last moment for a clutch bonus. Every fifth lap scores double.</p>${B('play','Start running','go')}${back}`;
+if(v==='pause'){state='pause';h=`<h2>Paused</h2>${B('resume','Resume','go')}${B('again','Restart')}${B('menu','Quit to menu')}`}
+if(v==='over'){const s=R.sum;h=`<h2>${s.pb?'New personal best':'Caught by yourself'}</h2><h1>${R.score}</h1><p>Lap ${R.lap}, best combo ${R.max}, clutch dodges ${R.clutch}<br>+${s.xp} XP${s.bonus}${s.up?'. Level up: '+lvl():''}</p>${R.target?`<p>${R.score>R.target?'You beat':'You did not beat'} the challenge of ${R.target}.</p>`:''}<img src="${card()}" alt="Your score card"><p>Press and hold (or right-click) the card to save it for your story.</p>${B('again','Run again','go')}<div class="row">${B('share','Challenge a friend')}${B('menu','Menu')}</div><p id="note" style="user-select:text"></p>`}
+if(v==='board')h=`<h2>Your best runs</h2><p>Saved on this device only.</p>${[...S.hist].sort((a,b)=>b.s-a.s).slice(0,10).map((r,i)=>`<p>${i+1}. <b>${r.s}</b> on ${r.m}, lap ${r.l}, ${r.d}</p>`).join('')||'<p>No runs yet. Play one to set a score.</p>'}${back}`;
+if(v==='awards')h=`<h2>Awards</h2>${Object.entries(ACH).map(([k,a])=>`<p style="opacity:${S.ach[k]?1:.45}"><b>${a[0]}</b>: ${k==='egg'&&!S.ach[k]?'???':a[1]}${S.ach[k]?' ✓':''}</p>`).join('')}${back}`;
+if(v==='me')h=`<h2>Level ${lvl()}</h2><input id="nm" maxlength="14" value="${String(S.name).replace(/\W/g,'')}" aria-label="Username"><p>${S.xp} XP, ${S.runs} runs, ${S.sparks} sparks</p><p>Skins</p>${SKINS.map((s,i)=>i<4||S.egg?B('skin'+i,s[0]+(S.skin===i?' ✓':lvl()<s[2]&&i<4?' at level '+s[2]:'')):'').join('')}${back}`;
+if(v==='set')h=`<h2>Settings</h2><label>Music<input type="range" id="mus" min="0" max="1" step=".1" value="${S.mus}"></label><label>Effects<input type="range" id="sfx" min="0" max="1" step=".1" value="${S.sfx}"></label>${B('mute',S.mute?'Unmute':'Mute')}<input id="code" placeholder="Paste a friend’s code" aria-label="Challenge code">${B('use','Load challenge')}${back}`;
+ui.innerHTML='<div class="box">'+h+'</div>'}
+const daySeed=()=>+today().replace(/-/g,''),rand=()=>Math.random()*1e8|0;
+ui.onclick=e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;audio();tone(600,.06);
+if(a==='play'){if(!S.seen){S.seen=true;save();return show('how')}start(rand())}else if(a==='daily')start(daySeed(),'daily');else if(a==='rival')start(code.seed,'challenge',code.score,code.diff);else if(a==='again')start(R.mode==='free'?rand():R.seed,R.mode,R.target,R.diff);
+else if(a==='resume'){state='play';ui.hidden=true}else if(a==='share')share();else if(a==='diff'){const k=Object.keys(DIFF);S.diff=k[(k.indexOf(S.diff)+1)%3];save();show('menu')}
+else if(a==='mute'){S.mute=!S.mute;vol();save();show('set')}else if(a==='use'){load($('#code').value)?show('menu'):$('#code').value='',$('#code')&&($('#code').placeholder='Codes look like E-123-450-1')}
+else if(a.startsWith('skin')){const i=+a[4];if(i===4||lvl()>=SKINS[i][2]){S.skin=i;save()}show('me')}else if(a==='logo'){if(++taps===7){S.egg=true;S.skin=4;ach('egg');save()}}else show(a)};
+ui.oninput=e=>{const t=e.target;if(t.id==='nm'){S.name=t.value.replace(/\W/g,'')||'runner';save()}if(t.id==='mus'||t.id==='sfx'){S[t.id]=+t.value;vol();save()}};
+cv.onpointerdown=e=>{e.preventDefault();flip()};$('#pz').onclick=()=>state==='play'&&show('pause');
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.code==='Space'&&state==='play'){e.preventDefault();e.repeat||flip()}else if(e.key==='Escape'||e.key==='p'){if(state==='play')show('pause');else if(state==='pause'){state='play';ui.hidden=true}}else if(e.key==='r'&&R&&state!=='menu')start(R.mode==='free'?rand():R.seed,R.mode,R.target,R.diff)});
+document.addEventListener('visibilitychange',()=>document.hidden&&state==='play'&&show('pause'));
+const dot=(x,y,r,c,b=18)=>{g.fillStyle=g.shadowColor=c;g.shadowBlur=b;g.beginPath();g.arc(x,y,r,0,TAU);g.fill();g.shadowBlur=0};
+let last=0;function frame(ms){const dt=Math.min(.033,(ms-last)/1000||0);last=ms;if(state!=='pause')time+=dt;if(state==='play')step(dt);
+g.clearRect(0,0,W,H);for(let i=0;i<50;i++)dot((i*137+time*(3+i%5))%W,(i*89)%H,1+i%3*.5,'#8f7ae0',0);
+g.save();shake*=.9;g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
+for(const l of[0,1]){g.strokeStyle='#4a3892';g.lineWidth=gap*1.1;g.globalAlpha=.3;g.beginPath();g.arc(cx,cy,rad+(l-.5)*gap*1.5,0,TAU);g.stroke();g.globalAlpha=1}
+if(R&&state!=='menu'){const col=SKINS[S.skin][1]==='rainbow'?`hsl(${time*120%360},90%,70%)`:SKINS[S.skin][1];
+if(R.rec[0])for(let i=0;i<N;i+=2)dot(...pt(i/N*TAU,R.rec[0][i]),2,'#ff6b5766',0);
+R.sparks.forEach(s=>dot(...pt(s.a,s.l),6+Math.sin(time*6+s.a)*1.5,'#ffd86b'));
+echoes().forEach(e=>{for(let j=5;j>=0;j--){const a=e.a+j*.05;dot(...pt(a,e.p[bin(a)]),11-j*1.3,j?'#ff6b5755':'#ff6b57',j?0:22)}});
+if(state!=='over')dot(...pt(R.a,R.pos),11,col,28);
+g.textAlign='center';g.fillStyle='#f4efff';g.font='800 46px "Bricolage Grotesque",sans-serif';g.fillText(R.score,cx,cy+8);g.font='500 15px "Bricolage Grotesque",sans-serif';g.fillText('lap '+R.lap+'  ×'+mult(),cx,cy+32);if(R.mt>0)g.fillText(R.msg,cx,Math.min(H-24,cy+rad+gap+36),W-24)}
+else dot(...pt(time*1.4,Math.sin(time*2)>0?1:0),11,'#7cf5d0',28);
+parts=parts.filter(p=>(p.life-=dt*1.4)>0);parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;g.globalAlpha=p.life;dot(p.x,p.y,3,p.c,0)});g.globalAlpha=1;g.restore();requestAnimationFrame(frame)}
+load(location.hash);show('menu');requestAnimationFrame(frame);
+</script></body></html>
